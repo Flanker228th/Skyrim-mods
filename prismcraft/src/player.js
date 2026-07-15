@@ -75,11 +75,18 @@ export class Player {
     if (move.lengthSq() > 0) move.normalize();
 
     const speed = this.sprint ? SPRINT_SPEED : WALK_SPEED;
-    const accel = this.slippery ? 6 : 20;
     const targetVX = move.x * speed;
     const targetVZ = move.z * speed;
-    this.velocity.x += (targetVX - this.velocity.x) * Math.min(1, accel * dt);
-    this.velocity.z += (targetVZ - this.velocity.z) * Math.min(1, accel * dt);
+    if (this.slippery) {
+      // Icy Rime Circuit zones keep some momentum instead of snapping.
+      const accel = 5;
+      this.velocity.x += (targetVX - this.velocity.x) * Math.min(1, accel * dt);
+      this.velocity.z += (targetVZ - this.velocity.z) * Math.min(1, accel * dt);
+    } else {
+      // Direction locks to the camera instantly - no drifting/curving while turning.
+      this.velocity.x = targetVX;
+      this.velocity.z = targetVZ;
+    }
 
     this.velocity.y += GRAVITY * dt;
     if (this.updraftBoost > 0) {

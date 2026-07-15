@@ -20,8 +20,8 @@ export class World {
     this.atlas = atlas;
     this.voxels = new Map(); // "x,y,z" -> blockId
     this.islands = [];
-    this.opaqueMesh = null;
-    this.glowMesh = null;
+    this.groupMeshes = null;
+    this.materials = null;
     this.transientTimers = new Map(); // key -> {expires, revertTo}
     this._dirty = true;
     this.spawnPoint = new THREE.Vector3(0, 20, 0);
@@ -106,21 +106,64 @@ export class World {
   }
 
   // ---- Meshing ------------------------------------------------------------
-  rebuild() {
-    if (this.opaqueMesh) {
-      this.scene.remove(this.opaqueMesh);
-      this.opaqueMesh.geometry.dispose();
+  #buildMaterial(group) {
+    const common = {
+      map: this.atlas.colorTexture,
+      bumpMap: this.atlas.bumpTexture,
+      vertexColors: true,
+    };
+    if (group === 'crystal') {
+      return new THREE.MeshPhysicalMaterial({
+        ...common,
+        bumpScale: 0.35,
+        roughness: 0.22,
+        metalness: 0.1,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.2,
+        emissive: 0xffffff,
+        emissiveMap: this.atlas.colorTexture,
+        emissiveIntensity: 0.16,
+      });
     }
-    if (this.glowMesh) {
-      this.scene.remove(this.glowMesh);
-      this.glowMesh.geometry.dispose();
+    if (group === 'luma') {
+      return new THREE.MeshStandardMaterial({
+        ...common,
+        bumpScale: 0.15,
+        roughness: 0.4,
+        metalness: 0.05,
+        emissive: 0xffffff,
+        emissiveMap: this.atlas.colorTexture,
+        emissiveIntensity: 1.3,
+      });
+    }
+    return new THREE.MeshStandardMaterial({
+      ...common,
+      bumpScale: 0.55,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+  }
+
+  rebuild() {
+    if (this.groupMeshes) {
+      for (const mesh of Object.values(this.groupMeshes)) {
+        this.scene.remove(mesh);
+        mesh.geometry.dispose();
+      }
+    }
+    if (!this.materials) {
+      this.materials = {
+        matte: this.#buildMaterial('matte'),
+        crystal: this.#buildMaterial('crystal'),
+        luma: this.#buildMaterial('luma'),
+      };
     }
 
-    const positions = [];
-    const normals = [];
-    const uvs = [];
-    const colors = [];
-    const indices = [];
+    const buffers = {
+      matte: { positions: [], normals: [], uvs: [], colors: [], indices: [] },
+      crystal: { positions: [], normals: [], uvs: [], colors: [], indices: [] },
+      luma: { positions: [], normals: [], uvs: [], colors: [], indices: [] },
+    };
     const glowPositions = [];
 
     for (const [k, id] of this.voxels) {
@@ -129,11 +172,13 @@ export class World {
       if (!def) continue;
       if (def.light) glowPositions.push(x, y, z);
 
+      const buf = buffers[def.material] || buffers.matte;
+
       for (const face of FACES) {
         const [nx, ny, nz] = face.dir;
         if (this.isSolid(x + nx, y + ny, z + nz)) continue;
 
-        const startIndex = positions.length / 3;
+        const startIndex = buf.positions.length / 3;
         const { u0, v0, du, dv } = this.atlas.uvForCell(def.cell);
         const uvCoords = [[u0, v0], [u0 + du, v0], [u0 + du, v0 + dv], [u0, v0 + dv]];
         const tint = new THREE.Color(def.color);
@@ -141,32 +186,29 @@ export class World {
 
         for (let i = 0; i < 4; i++) {
           const [cx, cy, cz] = face.corners[i];
-          positions.push(x + cx, y + cy, z + cz);
-          normals.push(nx, ny, nz);
-          uvs.push(uvCoords[i][0], uvCoords[i][1]);
-          colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
+          buf.positions.push(x + cx, y + cy, z + cz);
+          buf.normals.push(nx, ny, nz);
+          buf.uvs.push(uvCoords[i][0], uvCoords[i][1]);
+          buf.colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
         }
-        indices.push(startIndex, startIndex + 1, startIndex + 2, startIndex, startIndex + 2, startIndex + 3);
+        buf.indices.push(startIndex, startIndex + 1, startIndex + 2, startIndex, startIndex + 2, startIndex + 3);
       }
     }
 
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
-
-    const material = new THREE.MeshStandardMaterial({
-      map: this.atlas.texture,
-      vertexColors: true,
-      roughness: 0.55,
-      metalness: 0.05,
-    });
-    this.opaqueMesh = new THREE.Mesh(geometry, material);
-    this.opaqueMesh.castShadow = false;
-    this.opaqueMesh.receiveShadow = true;
-    this.scene.add(this.opaqueMesh);
+    this.groupMeshes = {};
+    for (const [group, buf] of Object.entries(buffers)) {
+      if (buf.positions.length === 0) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(buf.normals, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uvs, 2));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(buf.colors, 3));
+      geometry.setIndex(buf.indices);
+      const mesh = new THREE.Mesh(geometry, this.materials[group]);
+      mesh.receiveShadow = true;
+      this.groupMeshes[group] = mesh;
+      this.scene.add(mesh);
+    }
 
     // Small point-light glow markers for Luma lanterns (kept sparse for perf).
     if (this.glowGroup) this.scene.remove(this.glowGroup);
