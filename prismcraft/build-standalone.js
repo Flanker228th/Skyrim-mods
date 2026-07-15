@@ -4,7 +4,8 @@ const path = require('path');
 const root = __dirname;
 const files = [
   'src/noise.js', 'src/textures.js', 'src/blocks.js', 'src/world.js',
-  'src/player.js', 'src/reactions.js', 'src/audio.js', 'src/hand.js', 'src/main.js',
+  'src/player.js', 'src/reactions.js', 'src/audio.js', 'src/hand.js', 'src/mobs.js',
+  'src/main.js',
 ];
 
 let combined = '';

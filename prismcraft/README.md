@@ -26,6 +26,9 @@ Aether updraft gently returns you to the spawn isle. A **Flux Cycle**
 moods — Verdant Noon, Ember Dusk, Aether Night, Frost Dawn — every 2.5
 minutes.
 
+A small herd of cattle wanders the islands, grazing and turning back
+before they wander off an edge - just ambient NPCs, no breeding.
+
 ## Controls
 
 - **Click** the canvas to lock the pointer and look around
@@ -72,4 +75,5 @@ node build-standalone.js
 - `src/player.js` — first-person controller with AABB voxel collision
 - `src/reactions.js` — the Flux Reaction system (the game's core twist)
 - `src/audio.js` — tiny WebAudio-synthesized sound effects (no audio files)
+- `src/mobs.js` — wandering cattle (simple state-machine AI, no external model)
 - `src/main.js` — scene setup, input, Flux Cycle sky, hotbar UI, game loop

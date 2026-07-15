@@ -41,4 +41,9 @@ export class Audio {
     this.#tone(660, 0.35, 'sine', 0.18, 990);
     setTimeout(() => this.#tone(880, 0.3, 'sine', 0.12, 1320), 80);
   }
+
+  playMoo() {
+    this.#tone(140, 0.55, 'sawtooth', 0.1, 95);
+    setTimeout(() => this.#tone(110, 0.4, 'triangle', 0.08, 80), 120);
+  }
 }

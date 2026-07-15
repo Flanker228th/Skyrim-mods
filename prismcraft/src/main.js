@@ -6,6 +6,7 @@ import { BLOCKS, BLOCK_BY_ID, HOTBAR } from './blocks.js';
 import { ReactionSystem } from './reactions.js';
 import { Audio } from './audio.js';
 import { Hand } from './hand.js';
+import { MobManager } from './mobs.js';
 
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -33,6 +34,9 @@ const audio = new Audio();
 const reactions = new ReactionSystem(scene, world, audio);
 const player = new Player(camera, world, world.spawnPoint);
 const hand = new Hand(camera);
+
+const mobs = new MobManager(scene, world, audio);
+mobs.spawn(8);
 
 // ---- Sky dome (Flux Cycle) --------------------------------------------
 const skyGeo = new THREE.SphereGeometry(250, 24, 16);
@@ -200,6 +204,7 @@ function tick(now) {
   reactions.update(player);
   player.update(dt, input);
   world.update();
+  mobs.update(dt);
 
   const moving = (input.forward || input.back || input.left || input.right) && player.onGround;
   hand.update(dt, moving);
