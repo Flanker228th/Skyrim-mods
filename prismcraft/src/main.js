@@ -1,0 +1,204 @@
+import * as THREE from 'three';
+import { World } from './world.js';
+import { Player } from './player.js';
+import { buildAtlas } from './textures.js';
+import { BLOCKS, BLOCK_BY_ID, HOTBAR } from './blocks.js';
+import { ReactionSystem } from './reactions.js';
+import { Audio } from './audio.js';
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 300);
+
+const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+sunLight.position.set(30, 60, 10);
+scene.add(sunLight);
+const ambient = new THREE.HemisphereLight(0xbcd7ff, 0x2a2036, 0.65);
+scene.add(ambient);
+
+scene.fog = new THREE.FogExp2(0x9fc9ff, 0.012);
+
+const atlas = buildAtlas(BLOCKS);
+const world = new World(scene, atlas);
+world.generate();
+
+const audio = new Audio();
+const reactions = new ReactionSystem(scene, world, audio);
+const player = new Player(camera, world, world.spawnPoint);
+
+// ---- Sky dome (Flux Cycle) --------------------------------------------
+const skyGeo = new THREE.SphereGeometry(250, 24, 16);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  uniforms: {
+    topColor: { value: new THREE.Color(0x3f7fe0) },
+    bottomColor: { value: new THREE.Color(0xdff1ff) },
+  },
+  vertexShader: `
+    varying vec3 vWorldPos;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldPos = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vWorldPos;
+    uniform vec3 topColor;
+    uniform vec3 bottomColor;
+    void main() {
+      float h = normalize(vWorldPos).y * 0.5 + 0.5;
+      gl_FragColor = vec4(mix(bottomColor, topColor, h), 1.0);
+    }
+  `,
+});
+const sky = new THREE.Mesh(skyGeo, skyMat);
+scene.add(sky);
+
+const FLUX_CYCLE_SECONDS = 150;
+const fluxPhases = [
+  { top: 0x3f7fe0, bottom: 0xdff1ff, sun: 0xffffff, fog: 0x9fc9ff, name: 'Verdant Noon' },
+  { top: 0xff9d5c, bottom: 0xffe1b0, sun: 0xffcf9e, fog: 0xffcf9e, name: 'Ember Dusk' },
+  { top: 0x1c1440, bottom: 0x4a2f6b, sun: 0x8ea2ff, fog: 0x241b40, name: 'Aether Night' },
+  { top: 0x6fd0ff, bottom: 0xd7f6ff, sun: 0xdaf6ff, fog: 0xbdeaff, name: 'Frost Dawn' },
+];
+
+function updateFluxCycle(t) {
+  const cyclePos = (t % FLUX_CYCLE_SECONDS) / FLUX_CYCLE_SECONDS * fluxPhases.length;
+  const i = Math.floor(cyclePos);
+  const f = cyclePos - i;
+  const a = fluxPhases[i % fluxPhases.length];
+  const b = fluxPhases[(i + 1) % fluxPhases.length];
+  const top = new THREE.Color(a.top).lerp(new THREE.Color(b.top), f);
+  const bottom = new THREE.Color(a.bottom).lerp(new THREE.Color(b.bottom), f);
+  const sun = new THREE.Color(a.sun).lerp(new THREE.Color(b.sun), f);
+  const fog = new THREE.Color(a.fog).lerp(new THREE.Color(b.fog), f);
+  skyMat.uniforms.topColor.value.copy(top);
+  skyMat.uniforms.bottomColor.value.copy(bottom);
+  sunLight.color.copy(sun);
+  scene.fog.color.copy(fog);
+  const angle = (t % FLUX_CYCLE_SECONDS) / FLUX_CYCLE_SECONDS * Math.PI * 2;
+  sunLight.position.set(Math.cos(angle) * 60, Math.sin(angle) * 60 + 20, 20);
+  return a.name;
+}
+
+// ---- Input --------------------------------------------------------------
+const input = { forward: false, back: false, left: false, right: false, jump: false };
+let selectedIndex = 0;
+
+window.addEventListener('keydown', (e) => {
+  switch (e.code) {
+    case 'KeyW': input.forward = true; break;
+    case 'KeyS': input.back = true; break;
+    case 'KeyA': input.left = true; break;
+    case 'KeyD': input.right = true; break;
+    case 'Space': input.jump = true; break;
+    case 'ShiftLeft': case 'ShiftRight': player.sprint = true; break;
+    default:
+      if (e.code.startsWith('Digit')) {
+        const n = parseInt(e.code.replace('Digit', ''), 10);
+        if (n >= 1 && n <= HOTBAR.length) selectHotbar(n - 1);
+      }
+  }
+});
+window.addEventListener('keyup', (e) => {
+  switch (e.code) {
+    case 'KeyW': input.forward = false; break;
+    case 'KeyS': input.back = false; break;
+    case 'KeyA': input.left = false; break;
+    case 'KeyD': input.right = false; break;
+    case 'Space': input.jump = false; break;
+    case 'ShiftLeft': case 'ShiftRight': player.sprint = false; break;
+  }
+});
+window.addEventListener('wheel', (e) => {
+  const dir = e.deltaY > 0 ? 1 : -1;
+  selectHotbar((selectedIndex + dir + HOTBAR.length) % HOTBAR.length);
+});
+
+canvas.addEventListener('click', () => {
+  if (document.pointerLockElement !== canvas) {
+    canvas.requestPointerLock();
+  }
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== canvas) return;
+  player.yaw -= e.movementX * 0.0022;
+  player.pitch -= e.movementY * 0.0022;
+  player.pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, player.pitch));
+});
+
+canvas.addEventListener('mousedown', (e) => {
+  if (document.pointerLockElement !== canvas) return;
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const hit = world.raycast(camera.position, dir, 7);
+  if (!hit) return;
+
+  if (e.button === 0) {
+    const [x, y, z] = hit.hit;
+    world.set(x, y, z, 0);
+    audio.playBreak();
+  } else if (e.button === 2) {
+    const [x, y, z] = hit.place;
+    if (world.isSolid(x, y, z)) return;
+    const def = HOTBAR[selectedIndex];
+    world.set(x, y, z, def.id);
+    audio.playPlace();
+    reactions.checkPlacement(x, y, z, def.element);
+  }
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---- Hotbar UI ------------------------------------------------------------
+const hotbarEl = document.getElementById('hotbar');
+HOTBAR.forEach((def, i) => {
+  const slot = document.createElement('div');
+  slot.className = 'slot';
+  slot.style.setProperty('--tint', def.color);
+  slot.textContent = i + 1;
+  slot.title = def.name;
+  slot.addEventListener('click', () => selectHotbar(i));
+  hotbarEl.appendChild(slot);
+});
+function selectHotbar(i) {
+  selectedIndex = i;
+  [...hotbarEl.children].forEach((el, idx) => el.classList.toggle('active', idx === i));
+  document.getElementById('blockName').textContent = HOTBAR[i].name;
+}
+selectHotbar(0);
+
+const phaseLabel = document.getElementById('phaseLabel');
+const hintEl = document.getElementById('hint');
+setTimeout(() => hintEl.classList.add('fade'), 9000);
+
+// ---- Main loop ------------------------------------------------------------
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  player.resetFrameFlags();
+  reactions.update(player);
+  player.update(dt, input);
+  world.update();
+
+  const phaseName = updateFluxCycle(now / 1000);
+  phaseLabel.textContent = `${phaseName} · Flux Zones: ${reactions.activeZoneCount()}`;
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);

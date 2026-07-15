@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prismcraft: Isles of Flux</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23161225'/%3E%3Cpolygon points='16,3 27,12 22,29 10,29 5,12' fill='%23b06bff'/%3E%3Cpolygon points='16,3 27,12 16,17' fill='%23d79dff'/%3E%3C/svg%3E" />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0e1a; }
+    canvas { display: block; }
+    #ui { position: fixed; inset: 0; pointer-events: none; font-family: 'Segoe UI', system-ui, sans-serif; color: #eef4ff; }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 8px; height: 8px;
+      margin: -4px 0 0 -4px; border: 2px solid rgba(255,255,255,0.85);
+      border-radius: 50%; mix-blend-mode: difference;
+    }
+    #topbar {
+      position: absolute; top: 16px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.7);
+    }
+    #title { font-size: 15px; letter-spacing: 0.08em; opacity: 0.85; }
+    #phaseLabel { font-size: 13px; opacity: 0.85; }
+    #blockName {
+      position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%);
+      font-size: 13px; letter-spacing: 0.04em; opacity: 0.9;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+    }
+    #hotbar {
+      position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; pointer-events: auto;
+    }
+    .slot {
+      width: 46px; height: 46px; border-radius: 8px;
+      background: linear-gradient(160deg, var(--tint), #10131c 140%);
+      border: 2px solid rgba(255,255,255,0.25);
+      display: flex; align-items: flex-end; justify-content: flex-end;
+      font-size: 11px; padding: 3px; box-sizing: border-box; cursor: pointer;
+      color: rgba(0,0,0,0.55); font-weight: 700;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      transition: transform 0.1s ease;
+    }
+    .slot:hover { transform: translateY(-2px); }
+    .slot.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.5), 0 2px 10px rgba(0,0,0,0.5); }
+    #hint {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, 60px);
+      text-align: center; font-size: 13px; line-height: 1.6; max-width: 460px;
+      background: rgba(10,14,26,0.55); padding: 14px 18px; border-radius: 10px;
+      opacity: 1; transition: opacity 1.2s ease;
+    }
+    #hint.fade { opacity: 0; }
+    #hint b { color: #ffd98a; }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="ui">
+    <div id="topbar">
+      <div id="title">PRISMCRAFT &middot; Isles of Flux</div>
+      <div id="phaseLabel">Verdant Noon</div>
+    </div>
+    <div id="crosshair"></div>
+    <div id="hint">
+      Click to look around &middot; <b>WASD</b> move &middot; <b>Space</b> jump &middot; <b>Shift</b> sprint<br/>
+      <b>Left click</b> break &middot; <b>Right click</b> place &middot; <b>1-7 / scroll</b> select crystal<br/>
+      Place two <b>different</b> crystal types next to each other to trigger a <b>Flux Reaction</b>.
+    </div>
+    <div id="blockName">Bedrock Stone</div>
+    <div id="hotbar"></div>
+  </div>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
