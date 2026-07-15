@@ -65,8 +65,10 @@ export class Player {
   }
 
   update(dt, input) {
-    const forward = new THREE.Vector3(Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    // Must match camera.rotateY(yaw)'s actual rotation direction, or moving
+    // and looking disagree the moment you turn off dead-ahead/dead-behind.
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const move = new THREE.Vector3();
     if (input.forward) move.add(forward);
     if (input.back) move.sub(forward);

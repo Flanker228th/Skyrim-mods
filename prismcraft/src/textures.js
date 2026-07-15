@@ -1,13 +1,12 @@
 import * as THREE from 'three';
-import { makeNoise2D } from './noise.js';
 
-// All textures are generated procedurally on <canvas> at runtime - real
-// mineral-like rock grain, faceted gemstone shading and a matching bump
-// (height) map for each, entirely in code. No external art assets.
+// All textures are generated procedurally on a <canvas> at runtime - a
+// faceted "cut crystal" look, unique to Prismcraft, with no external art
+// assets. Each block type gets one cell in a shared atlas.
 
 const ATLAS_COLS = 4;
 const ATLAS_ROWS = 2;
-const CELL = 256;
+const CELL = 128;
 const ATLAS_SIZE = CELL * ATLAS_COLS;
 
 function mulberry32(seed) {
@@ -20,217 +19,6 @@ function mulberry32(seed) {
   };
 }
 
-function clamp01(v) {
-  return Math.max(0, Math.min(1, v));
-}
-
-function hexToRgb(hex) {
-  const c = new THREE.Color(hex);
-  return [c.r * 255, c.g * 255, c.b * 255];
-}
-
-function setPixel(data, size, x, y, r, g, b, a) {
-  const i = (y * size + x) * 4;
-  data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = a;
-}
-
-// ---- Material generators -------------------------------------------------
-// Each returns nothing - it writes directly into the shared colorData /
-// bumpData buffers for one CELL x CELL region.
-
-function genStone(colorData, bumpData, size, baseHex, seed) {
-  const noise = makeNoise2D(seed);
-  const [br, bg, bb] = hexToRgb(baseHex);
-  const rnd = mulberry32(seed * 7919 + 1);
-  const flecks = [];
-  for (let i = 0; i < 40; i++) {
-    flecks.push({ x: rnd() * size, y: rnd() * size, r: 1.5 + rnd() * 3, dark: rnd() > 0.5 });
-  }
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const n = noise.fbm2D(x * 0.018, y * 0.018, 4);
-      const fine = noise.fbm2D(x * 0.09 + 40, y * 0.09, 3);
-      const grain = noise.fbm2D(x * 0.4 + 90, y * 0.4, 2);
-      const lightness = (n - 0.5) * 0.5 + (fine - 0.5) * 0.18 + (grain - 0.5) * 0.05;
-
-      let r = clamp01(br / 255 + lightness) * 255;
-      let g = clamp01(bg / 255 + lightness) * 255;
-      let b = clamp01(bb / 255 + lightness) * 255;
-
-      for (const f of flecks) {
-        const d = Math.hypot(x - f.x, y - f.y);
-        if (d < f.r) {
-          const amt = (f.dark ? -0.35 : 0.4) * (1 - d / f.r);
-          r = clamp01(r / 255 + amt) * 255;
-          g = clamp01(g / 255 + amt) * 255;
-          b = clamp01(b / 255 + amt) * 255;
-        }
-      }
-
-      setPixel(colorData, size, x, y, r, g, b, 255);
-
-      const height = clamp01(0.5 + (n - 0.5) * 0.7 + (fine - 0.5) * 0.5 + (grain - 0.5) * 0.3) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-}
-
-function genMoss(colorData, bumpData, size, baseHex, seed) {
-  const noise = makeNoise2D(seed);
-  const [br, bg, bb] = hexToRgb(baseHex);
-  const rnd = mulberry32(seed * 104729 + 3);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const n = noise.fbm2D(x * 0.03, y * 0.03, 4);
-      const fine = noise.fbm2D(x * 0.15 + 20, y * 0.15, 3);
-      const lightness = (n - 0.5) * 0.5 + (fine - 0.5) * 0.2;
-      const r = clamp01(br / 255 + lightness - 0.05) * 255;
-      const g = clamp01(bg / 255 + lightness) * 255;
-      const b = clamp01(bb / 255 + lightness - 0.05) * 255;
-      setPixel(colorData, size, x, y, r, g, b, 255);
-      const height = clamp01(0.5 + (fine - 0.5) * 0.8) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-
-  // Fibrous vine strokes drawn as a vector overlay for definition.
-  const colorCanvas = new OffscreenCanvasLike(size);
-  const ctx = colorCanvas.ctx;
-  ctx.putImageData(new ImageData(colorData, size, size), 0, 0);
-  for (let i = 0; i < 22; i++) {
-    ctx.strokeStyle = rnd() > 0.5 ? shade(baseHex, -0.3) : shade(baseHex, 0.35);
-    ctx.globalAlpha = 0.35 + rnd() * 0.3;
-    ctx.lineWidth = 1.5 + rnd() * 2;
-    let x = rnd() * size, y = rnd() * size;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    for (let s = 0; s < 4; s++) {
-      x += (rnd() - 0.5) * 60;
-      y += (rnd() - 0.5) * 60;
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  colorData.set(ctx.getImageData(0, 0, size, size).data);
-}
-
-function genCrystal(colorData, bumpData, size, baseHex, seed, facetCount) {
-  const rnd = mulberry32(seed * 65537 + 11);
-  const [br, bg, bb] = hexToRgb(baseHex);
-
-  const seeds = [];
-  for (let i = 0; i < facetCount; i++) {
-    seeds.push({
-      x: rnd() * size, y: rnd() * size,
-      slopeX: (rnd() - 0.5) * 1.1, slopeY: (rnd() - 0.5) * 1.1,
-      tone: (rnd() - 0.5) * 0.55, height: 0.3 + rnd() * 0.65,
-    });
-  }
-
-  const ownerOf = new Int16Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let best = -1, bestD = Infinity;
-      for (let i = 0; i < seeds.length; i++) {
-        const dx = x - seeds[i].x, dy = y - seeds[i].y;
-        const d = dx * dx + dy * dy;
-        if (d < bestD) { bestD = d; best = i; }
-      }
-      ownerOf[y * size + x] = best;
-
-      const f = seeds[best];
-      const nx = (x - f.x) / size, ny = (y - f.y) / size;
-      const facetShade = clamp01(0.5 + f.tone + nx * f.slopeX + ny * f.slopeY);
-
-      const r = clamp01((br / 255) * (0.65 + facetShade * 0.7)) * 255;
-      const g = clamp01((bg / 255) * (0.65 + facetShade * 0.7)) * 255;
-      const b = clamp01((bb / 255) * (0.65 + facetShade * 0.7)) * 255;
-      setPixel(colorData, size, x, y, r, g, b, 255);
-
-      const height = clamp01(f.height + (facetShade - 0.5) * 0.3) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-
-  // Crisp dark cut-lines at facet boundaries (edge detection on owner map).
-  for (let y = 1; y < size - 1; y++) {
-    for (let x = 1; x < size - 1; x++) {
-      const o = ownerOf[y * size + x];
-      if (o !== ownerOf[y * size + x + 1] || o !== ownerOf[(y + 1) * size + x]) {
-        const i = (y * size + x) * 4;
-        colorData[i] = colorData[i] * 0.35;
-        colorData[i + 1] = colorData[i + 1] * 0.35;
-        colorData[i + 2] = colorData[i + 2] * 0.35;
-        bumpData[i] = bumpData[i] * 0.2;
-        bumpData[i + 1] = bumpData[i + 1] * 0.2;
-        bumpData[i + 2] = bumpData[i + 2] * 0.2;
-      }
-    }
-  }
-
-  // Bright diagonal specular streak + a scatter of glint sparkles, composited
-  // through a real canvas so we get blend modes for a convincing gem sheen.
-  const layer = new OffscreenCanvasLike(size);
-  const ctx = layer.ctx;
-  ctx.putImageData(new ImageData(colorData, size, size), 0, 0);
-
-  const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-  grad.addColorStop(0.12, 'rgba(255,255,255,0.15)');
-  grad.addColorStop(0.25, 'rgba(255,255,255,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.globalCompositeOperation = 'screen';
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < 10; i++) {
-    const sx = rnd() * size, sy = rnd() * size, r = 1 + rnd() * 2.2;
-    ctx.globalAlpha = 0.5 + rnd() * 0.5;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  colorData.set(ctx.getImageData(0, 0, size, size).data);
-}
-
-function genLantern(colorData, bumpData, size, baseHex, seed) {
-  const rnd = mulberry32(seed * 7 + 5);
-  const [br, bg, bb] = hexToRgb(baseHex);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (x - size / 2) / size, dy = (y - size / 2) / size;
-      const d = Math.hypot(dx, dy);
-      const glow = clamp01(1 - d * 1.5);
-      const r = clamp01(br / 255 + glow * 0.55) * 255;
-      const g = clamp01(bg / 255 + glow * 0.5) * 255;
-      const b = clamp01(bb / 255 + glow * 0.35) * 255;
-      setPixel(colorData, size, x, y, r, g, b, 255);
-      const height = clamp01(0.4 + glow * 0.5) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-  const layer = new OffscreenCanvasLike(size);
-  const ctx = layer.ctx;
-  ctx.putImageData(new ImageData(colorData, size, size), 0, 0);
-  for (let i = 0; i < 8; i++) {
-    const sx = rnd() * size, sy = rnd() * size, r = 1 + rnd() * 2;
-    ctx.globalAlpha = 0.4 + rnd() * 0.5;
-    ctx.fillStyle = '#fffdf0';
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  colorData.set(ctx.getImageData(0, 0, size, size).data);
-}
-
 function shade(hex, amt) {
   const c = new THREE.Color(hex);
   if (amt >= 0) c.lerp(new THREE.Color(0xffffff), amt);
@@ -238,53 +26,97 @@ function shade(hex, amt) {
   return `#${c.getHexString()}`;
 }
 
-// Tiny helper so genMoss/genCrystal/genLantern can use canvas compositing
-// (gradients, blend modes) on top of a raw pixel buffer without depending
-// on a browser-only OffscreenCanvas constructor being present.
-function OffscreenCanvasLike(size) {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  this.ctx = canvas.getContext('2d');
+// Draws a faceted crystal pattern: a base fill, then a scatter of
+// triangular/diamond facets at varying brightness to fake cut-gem shading.
+function drawCrystalCell(ctx, cellX, cellY, baseHex, seed, opts = {}) {
+  const rnd = mulberry32(seed);
+  const x0 = cellX * CELL, y0 = cellY * CELL;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, CELL, CELL);
+  ctx.clip();
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(x0, y0, CELL, CELL);
+
+  const facetCount = opts.facets ?? 26;
+  for (let i = 0; i < facetCount; i++) {
+    const cx = x0 + rnd() * CELL;
+    const cy = y0 + rnd() * CELL;
+    const r = 10 + rnd() * 26;
+    const sides = 3 + Math.floor(rnd() * 3);
+    const rot = rnd() * Math.PI * 2;
+    const bright = (rnd() - 0.5) * 0.55;
+    ctx.fillStyle = shade(baseHex, bright);
+    ctx.globalAlpha = 0.55 + rnd() * 0.35;
+    ctx.beginPath();
+    for (let s = 0; s < sides; s++) {
+      const a = rot + (s / sides) * Math.PI * 2;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Fine cross-hatch lines to sell the "cut gem" edges.
+  ctx.strokeStyle = shade(baseHex, -0.35);
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.35;
+  const lines = opts.lines ?? 5;
+  for (let i = 0; i < lines; i++) {
+    ctx.beginPath();
+    const y = y0 + (i + 0.5) * (CELL / lines) + (rnd() - 0.5) * 8;
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x0 + CELL, y + (rnd() - 0.5) * 20);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Bright rim highlight along the top-left edge (fake bevel).
+  const grad = ctx.createLinearGradient(x0, y0, x0 + CELL, y0 + CELL);
+  grad.addColorStop(0, shade(baseHex, 0.3));
+  grad.addColorStop(0.15, 'rgba(255,255,255,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 0.5;
+  ctx.fillRect(x0, y0, CELL, CELL);
+  ctx.globalAlpha = 1;
+
+  if (opts.glow) {
+    const g2 = ctx.createRadialGradient(
+      x0 + CELL / 2, y0 + CELL / 2, 4,
+      x0 + CELL / 2, y0 + CELL / 2, CELL / 1.4
+    );
+    g2.addColorStop(0, shade(baseHex, 0.6));
+    g2.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(x0, y0, CELL, CELL);
+  }
+
+  ctx.restore();
 }
 
 export function buildAtlas(blockDefs) {
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = ATLAS_SIZE;
-  colorCanvas.height = CELL * ATLAS_ROWS;
-  const colorCtx = colorCanvas.getContext('2d');
-
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = ATLAS_SIZE;
-  bumpCanvas.height = CELL * ATLAS_ROWS;
-  const bumpCtx = bumpCanvas.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_SIZE;
+  canvas.height = CELL * ATLAS_ROWS;
+  const ctx = canvas.getContext('2d');
 
   for (const def of Object.values(blockDefs)) {
     const col = def.cell % ATLAS_COLS;
     const row = Math.floor(def.cell / ATLAS_COLS);
-    const size = CELL;
-    const colorData = new Uint8ClampedArray(size * size * 4);
-    const bumpData = new Uint8ClampedArray(size * size * 4);
-
-    if (def.texture === 'stone') genStone(colorData, bumpData, size, def.color, def.seed);
-    else if (def.texture === 'moss') genMoss(colorData, bumpData, size, def.color, def.seed);
-    else if (def.texture === 'crystal') genCrystal(colorData, bumpData, size, def.color, def.seed, def.facets || 7);
-    else if (def.texture === 'lantern') genLantern(colorData, bumpData, size, def.color, def.seed);
-
-    colorCtx.putImageData(new ImageData(colorData, size, size), col * size, row * size);
-    bumpCtx.putImageData(new ImageData(bumpData, size, size), col * size, row * size);
+    drawCrystalCell(ctx, col, row, def.color, def.seed, def.textureOpts);
   }
 
-  const colorTexture = new THREE.CanvasTexture(colorCanvas);
-  colorTexture.magFilter = THREE.LinearFilter;
-  colorTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  colorTexture.generateMipmaps = true;
-  colorTexture.colorSpace = THREE.SRGBColorSpace;
-
-  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
-  bumpTexture.magFilter = THREE.LinearFilter;
-  bumpTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  bumpTexture.generateMipmaps = true;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.colorSpace = THREE.SRGBColorSpace;
 
   function uvForCell(cell) {
     const col = cell % ATLAS_COLS;
@@ -296,5 +128,5 @@ export function buildAtlas(blockDefs) {
     return { u0, v0, du, dv };
   }
 
-  return { colorTexture, bumpTexture, uvForCell };
+  return { texture, uvForCell };
 }

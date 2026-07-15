@@ -125,13 +125,13 @@ function makeNoise2D(seed = 1337) {
 
 // ---- src/textures.js ----
 
-// All textures are generated procedurally on <canvas> at runtime - real
-// mineral-like rock grain, faceted gemstone shading and a matching bump
-// (height) map for each, entirely in code. No external art assets.
+// All textures are generated procedurally on a <canvas> at runtime - a
+// faceted "cut crystal" look, unique to Prismcraft, with no external art
+// assets. Each block type gets one cell in a shared atlas.
 
 const ATLAS_COLS = 4;
 const ATLAS_ROWS = 2;
-const CELL = 256;
+const CELL = 128;
 const ATLAS_SIZE = CELL * ATLAS_COLS;
 
 function mulberry32(seed) {
@@ -144,217 +144,6 @@ function mulberry32(seed) {
   };
 }
 
-function clamp01(v) {
-  return Math.max(0, Math.min(1, v));
-}
-
-function hexToRgb(hex) {
-  const c = new THREE.Color(hex);
-  return [c.r * 255, c.g * 255, c.b * 255];
-}
-
-function setPixel(data, size, x, y, r, g, b, a) {
-  const i = (y * size + x) * 4;
-  data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = a;
-}
-
-// ---- Material generators -------------------------------------------------
-// Each returns nothing - it writes directly into the shared colorData /
-// bumpData buffers for one CELL x CELL region.
-
-function genStone(colorData, bumpData, size, baseHex, seed) {
-  const noise = makeNoise2D(seed);
-  const [br, bg, bb] = hexToRgb(baseHex);
-  const rnd = mulberry32(seed * 7919 + 1);
-  const flecks = [];
-  for (let i = 0; i < 40; i++) {
-    flecks.push({ x: rnd() * size, y: rnd() * size, r: 1.5 + rnd() * 3, dark: rnd() > 0.5 });
-  }
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const n = noise.fbm2D(x * 0.018, y * 0.018, 4);
-      const fine = noise.fbm2D(x * 0.09 + 40, y * 0.09, 3);
-      const grain = noise.fbm2D(x * 0.4 + 90, y * 0.4, 2);
-      const lightness = (n - 0.5) * 0.5 + (fine - 0.5) * 0.18 + (grain - 0.5) * 0.05;
-
-      let r = clamp01(br / 255 + lightness) * 255;
-      let g = clamp01(bg / 255 + lightness) * 255;
-      let b = clamp01(bb / 255 + lightness) * 255;
-
-      for (const f of flecks) {
-        const d = Math.hypot(x - f.x, y - f.y);
-        if (d < f.r) {
-          const amt = (f.dark ? -0.35 : 0.4) * (1 - d / f.r);
-          r = clamp01(r / 255 + amt) * 255;
-          g = clamp01(g / 255 + amt) * 255;
-          b = clamp01(b / 255 + amt) * 255;
-        }
-      }
-
-      setPixel(colorData, size, x, y, r, g, b, 255);
-
-      const height = clamp01(0.5 + (n - 0.5) * 0.7 + (fine - 0.5) * 0.5 + (grain - 0.5) * 0.3) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-}
-
-function genMoss(colorData, bumpData, size, baseHex, seed) {
-  const noise = makeNoise2D(seed);
-  const [br, bg, bb] = hexToRgb(baseHex);
-  const rnd = mulberry32(seed * 104729 + 3);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const n = noise.fbm2D(x * 0.03, y * 0.03, 4);
-      const fine = noise.fbm2D(x * 0.15 + 20, y * 0.15, 3);
-      const lightness = (n - 0.5) * 0.5 + (fine - 0.5) * 0.2;
-      const r = clamp01(br / 255 + lightness - 0.05) * 255;
-      const g = clamp01(bg / 255 + lightness) * 255;
-      const b = clamp01(bb / 255 + lightness - 0.05) * 255;
-      setPixel(colorData, size, x, y, r, g, b, 255);
-      const height = clamp01(0.5 + (fine - 0.5) * 0.8) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-
-  // Fibrous vine strokes drawn as a vector overlay for definition.
-  const colorCanvas = new OffscreenCanvasLike(size);
-  const ctx = colorCanvas.ctx;
-  ctx.putImageData(new ImageData(colorData, size, size), 0, 0);
-  for (let i = 0; i < 22; i++) {
-    ctx.strokeStyle = rnd() > 0.5 ? shade(baseHex, -0.3) : shade(baseHex, 0.35);
-    ctx.globalAlpha = 0.35 + rnd() * 0.3;
-    ctx.lineWidth = 1.5 + rnd() * 2;
-    let x = rnd() * size, y = rnd() * size;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    for (let s = 0; s < 4; s++) {
-      x += (rnd() - 0.5) * 60;
-      y += (rnd() - 0.5) * 60;
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  colorData.set(ctx.getImageData(0, 0, size, size).data);
-}
-
-function genCrystal(colorData, bumpData, size, baseHex, seed, facetCount) {
-  const rnd = mulberry32(seed * 65537 + 11);
-  const [br, bg, bb] = hexToRgb(baseHex);
-
-  const seeds = [];
-  for (let i = 0; i < facetCount; i++) {
-    seeds.push({
-      x: rnd() * size, y: rnd() * size,
-      slopeX: (rnd() - 0.5) * 1.1, slopeY: (rnd() - 0.5) * 1.1,
-      tone: (rnd() - 0.5) * 0.55, height: 0.3 + rnd() * 0.65,
-    });
-  }
-
-  const ownerOf = new Int16Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let best = -1, bestD = Infinity;
-      for (let i = 0; i < seeds.length; i++) {
-        const dx = x - seeds[i].x, dy = y - seeds[i].y;
-        const d = dx * dx + dy * dy;
-        if (d < bestD) { bestD = d; best = i; }
-      }
-      ownerOf[y * size + x] = best;
-
-      const f = seeds[best];
-      const nx = (x - f.x) / size, ny = (y - f.y) / size;
-      const facetShade = clamp01(0.5 + f.tone + nx * f.slopeX + ny * f.slopeY);
-
-      const r = clamp01((br / 255) * (0.65 + facetShade * 0.7)) * 255;
-      const g = clamp01((bg / 255) * (0.65 + facetShade * 0.7)) * 255;
-      const b = clamp01((bb / 255) * (0.65 + facetShade * 0.7)) * 255;
-      setPixel(colorData, size, x, y, r, g, b, 255);
-
-      const height = clamp01(f.height + (facetShade - 0.5) * 0.3) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-
-  // Crisp dark cut-lines at facet boundaries (edge detection on owner map).
-  for (let y = 1; y < size - 1; y++) {
-    for (let x = 1; x < size - 1; x++) {
-      const o = ownerOf[y * size + x];
-      if (o !== ownerOf[y * size + x + 1] || o !== ownerOf[(y + 1) * size + x]) {
-        const i = (y * size + x) * 4;
-        colorData[i] = colorData[i] * 0.35;
-        colorData[i + 1] = colorData[i + 1] * 0.35;
-        colorData[i + 2] = colorData[i + 2] * 0.35;
-        bumpData[i] = bumpData[i] * 0.2;
-        bumpData[i + 1] = bumpData[i + 1] * 0.2;
-        bumpData[i + 2] = bumpData[i + 2] * 0.2;
-      }
-    }
-  }
-
-  // Bright diagonal specular streak + a scatter of glint sparkles, composited
-  // through a real canvas so we get blend modes for a convincing gem sheen.
-  const layer = new OffscreenCanvasLike(size);
-  const ctx = layer.ctx;
-  ctx.putImageData(new ImageData(colorData, size, size), 0, 0);
-
-  const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-  grad.addColorStop(0.12, 'rgba(255,255,255,0.15)');
-  grad.addColorStop(0.25, 'rgba(255,255,255,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.globalCompositeOperation = 'screen';
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < 10; i++) {
-    const sx = rnd() * size, sy = rnd() * size, r = 1 + rnd() * 2.2;
-    ctx.globalAlpha = 0.5 + rnd() * 0.5;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  colorData.set(ctx.getImageData(0, 0, size, size).data);
-}
-
-function genLantern(colorData, bumpData, size, baseHex, seed) {
-  const rnd = mulberry32(seed * 7 + 5);
-  const [br, bg, bb] = hexToRgb(baseHex);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (x - size / 2) / size, dy = (y - size / 2) / size;
-      const d = Math.hypot(dx, dy);
-      const glow = clamp01(1 - d * 1.5);
-      const r = clamp01(br / 255 + glow * 0.55) * 255;
-      const g = clamp01(bg / 255 + glow * 0.5) * 255;
-      const b = clamp01(bb / 255 + glow * 0.35) * 255;
-      setPixel(colorData, size, x, y, r, g, b, 255);
-      const height = clamp01(0.4 + glow * 0.5) * 255;
-      setPixel(bumpData, size, x, y, height, height, height, 255);
-    }
-  }
-  const layer = new OffscreenCanvasLike(size);
-  const ctx = layer.ctx;
-  ctx.putImageData(new ImageData(colorData, size, size), 0, 0);
-  for (let i = 0; i < 8; i++) {
-    const sx = rnd() * size, sy = rnd() * size, r = 1 + rnd() * 2;
-    ctx.globalAlpha = 0.4 + rnd() * 0.5;
-    ctx.fillStyle = '#fffdf0';
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  colorData.set(ctx.getImageData(0, 0, size, size).data);
-}
-
 function shade(hex, amt) {
   const c = new THREE.Color(hex);
   if (amt >= 0) c.lerp(new THREE.Color(0xffffff), amt);
@@ -362,53 +151,97 @@ function shade(hex, amt) {
   return `#${c.getHexString()}`;
 }
 
-// Tiny helper so genMoss/genCrystal/genLantern can use canvas compositing
-// (gradients, blend modes) on top of a raw pixel buffer without depending
-// on a browser-only OffscreenCanvas constructor being present.
-function OffscreenCanvasLike(size) {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  this.ctx = canvas.getContext('2d');
+// Draws a faceted crystal pattern: a base fill, then a scatter of
+// triangular/diamond facets at varying brightness to fake cut-gem shading.
+function drawCrystalCell(ctx, cellX, cellY, baseHex, seed, opts = {}) {
+  const rnd = mulberry32(seed);
+  const x0 = cellX * CELL, y0 = cellY * CELL;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, CELL, CELL);
+  ctx.clip();
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(x0, y0, CELL, CELL);
+
+  const facetCount = opts.facets ?? 26;
+  for (let i = 0; i < facetCount; i++) {
+    const cx = x0 + rnd() * CELL;
+    const cy = y0 + rnd() * CELL;
+    const r = 10 + rnd() * 26;
+    const sides = 3 + Math.floor(rnd() * 3);
+    const rot = rnd() * Math.PI * 2;
+    const bright = (rnd() - 0.5) * 0.55;
+    ctx.fillStyle = shade(baseHex, bright);
+    ctx.globalAlpha = 0.55 + rnd() * 0.35;
+    ctx.beginPath();
+    for (let s = 0; s < sides; s++) {
+      const a = rot + (s / sides) * Math.PI * 2;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Fine cross-hatch lines to sell the "cut gem" edges.
+  ctx.strokeStyle = shade(baseHex, -0.35);
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.35;
+  const lines = opts.lines ?? 5;
+  for (let i = 0; i < lines; i++) {
+    ctx.beginPath();
+    const y = y0 + (i + 0.5) * (CELL / lines) + (rnd() - 0.5) * 8;
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x0 + CELL, y + (rnd() - 0.5) * 20);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Bright rim highlight along the top-left edge (fake bevel).
+  const grad = ctx.createLinearGradient(x0, y0, x0 + CELL, y0 + CELL);
+  grad.addColorStop(0, shade(baseHex, 0.3));
+  grad.addColorStop(0.15, 'rgba(255,255,255,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 0.5;
+  ctx.fillRect(x0, y0, CELL, CELL);
+  ctx.globalAlpha = 1;
+
+  if (opts.glow) {
+    const g2 = ctx.createRadialGradient(
+      x0 + CELL / 2, y0 + CELL / 2, 4,
+      x0 + CELL / 2, y0 + CELL / 2, CELL / 1.4
+    );
+    g2.addColorStop(0, shade(baseHex, 0.6));
+    g2.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(x0, y0, CELL, CELL);
+  }
+
+  ctx.restore();
 }
 
 function buildAtlas(blockDefs) {
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = ATLAS_SIZE;
-  colorCanvas.height = CELL * ATLAS_ROWS;
-  const colorCtx = colorCanvas.getContext('2d');
-
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = ATLAS_SIZE;
-  bumpCanvas.height = CELL * ATLAS_ROWS;
-  const bumpCtx = bumpCanvas.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_SIZE;
+  canvas.height = CELL * ATLAS_ROWS;
+  const ctx = canvas.getContext('2d');
 
   for (const def of Object.values(blockDefs)) {
     const col = def.cell % ATLAS_COLS;
     const row = Math.floor(def.cell / ATLAS_COLS);
-    const size = CELL;
-    const colorData = new Uint8ClampedArray(size * size * 4);
-    const bumpData = new Uint8ClampedArray(size * size * 4);
-
-    if (def.texture === 'stone') genStone(colorData, bumpData, size, def.color, def.seed);
-    else if (def.texture === 'moss') genMoss(colorData, bumpData, size, def.color, def.seed);
-    else if (def.texture === 'crystal') genCrystal(colorData, bumpData, size, def.color, def.seed, def.facets || 7);
-    else if (def.texture === 'lantern') genLantern(colorData, bumpData, size, def.color, def.seed);
-
-    colorCtx.putImageData(new ImageData(colorData, size, size), col * size, row * size);
-    bumpCtx.putImageData(new ImageData(bumpData, size, size), col * size, row * size);
+    drawCrystalCell(ctx, col, row, def.color, def.seed, def.textureOpts);
   }
 
-  const colorTexture = new THREE.CanvasTexture(colorCanvas);
-  colorTexture.magFilter = THREE.LinearFilter;
-  colorTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  colorTexture.generateMipmaps = true;
-  colorTexture.colorSpace = THREE.SRGBColorSpace;
-
-  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
-  bumpTexture.magFilter = THREE.LinearFilter;
-  bumpTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  bumpTexture.generateMipmaps = true;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.colorSpace = THREE.SRGBColorSpace;
 
   function uvForCell(cell) {
     const col = cell % ATLAS_COLS;
@@ -420,49 +253,47 @@ function buildAtlas(blockDefs) {
     return { u0, v0, du, dv };
   }
 
-  return { colorTexture, bumpTexture, uvForCell };
+  return { texture, uvForCell };
 }
 
 
 // ---- src/blocks.js ----
 // Block registry for Prismcraft. Each block occupies one cell of the
 // generated texture atlas (see textures.js). Elemental blocks participate
-// in the Flux Reaction system (see reactions.js). `material` picks which
-// render group (and PBR material preset) the block belongs to in world.js:
-// 'matte' (rock/moss), 'crystal' (glossy gems), 'luma' (light-emitting).
+// in the Flux Reaction system (see reactions.js).
 
 const BLOCKS = {
   STONE: {
-    id: 1, name: 'Bedrock Stone', cell: 0, color: '#8f8a86', seed: 1,
-    element: null, material: 'matte', texture: 'stone',
+    id: 1, name: 'Bedrock Stone', cell: 0, color: '#8a8a92', seed: 1,
+    element: null, textureOpts: { facets: 30, lines: 6 },
   },
   EMBER: {
-    id: 2, name: 'Ember Crystal', cell: 1, color: '#ff5a30', seed: 2,
-    element: 'ember', material: 'crystal', texture: 'crystal', facets: 7,
+    id: 2, name: 'Ember Crystal', cell: 1, color: '#ff6a3d', seed: 2,
+    element: 'ember', emissive: 0.15, textureOpts: { facets: 22, glow: true },
   },
   FROST: {
-    id: 3, name: 'Frost Crystal', cell: 2, color: '#79d6ff', seed: 3,
-    element: 'frost', material: 'crystal', texture: 'crystal', facets: 8,
+    id: 3, name: 'Frost Crystal', cell: 2, color: '#7fd7ff', seed: 3,
+    element: 'frost', textureOpts: { facets: 22, glow: true },
   },
   VERDANT: {
-    id: 4, name: 'Verdant Crystal', cell: 3, color: '#4bdb69', seed: 4,
-    element: 'verdant', material: 'crystal', texture: 'crystal', facets: 6,
+    id: 4, name: 'Verdant Crystal', cell: 3, color: '#5be26a', seed: 4,
+    element: 'verdant', textureOpts: { facets: 24 },
   },
   VOLT: {
-    id: 5, name: 'Volt Crystal', cell: 4, color: '#f5e83f', seed: 5,
-    element: 'volt', material: 'crystal', texture: 'crystal', facets: 9,
+    id: 5, name: 'Volt Crystal', cell: 4, color: '#f7e94a', seed: 5,
+    element: 'volt', emissive: 0.2, textureOpts: { facets: 20, glow: true },
   },
   AETHER: {
-    id: 6, name: 'Aether Crystal', cell: 5, color: '#a95bff', seed: 6,
-    element: 'aether', material: 'crystal', texture: 'crystal', facets: 7,
+    id: 6, name: 'Aether Crystal', cell: 5, color: '#b06bff', seed: 6,
+    element: 'aether', emissive: 0.1, textureOpts: { facets: 18, glow: true },
   },
   LUMA: {
-    id: 7, name: 'Luma Lantern', cell: 6, color: '#ffe9a0', seed: 7,
-    element: null, material: 'luma', texture: 'lantern', light: true,
+    id: 7, name: 'Luma Lantern', cell: 6, color: '#fff3c4', seed: 7,
+    element: null, emissive: 0.9, light: true, textureOpts: { facets: 14, glow: true, lines: 2 },
   },
   MOSS: {
     id: 8, name: 'Vinegrowth', cell: 7, color: '#3c8a4a', seed: 8,
-    element: null, material: 'matte', texture: 'moss', transient: true,
+    element: null, transient: true, textureOpts: { facets: 16, lines: 3 },
   },
 };
 
@@ -496,8 +327,8 @@ class World {
     this.atlas = atlas;
     this.voxels = new Map(); // "x,y,z" -> blockId
     this.islands = [];
-    this.groupMeshes = null;
-    this.materials = null;
+    this.opaqueMesh = null;
+    this.glowMesh = null;
     this.transientTimers = new Map(); // key -> {expires, revertTo}
     this._dirty = true;
     this.spawnPoint = new THREE.Vector3(0, 20, 0);
@@ -582,64 +413,21 @@ class World {
   }
 
   // ---- Meshing ------------------------------------------------------------
-  #buildMaterial(group) {
-    const common = {
-      map: this.atlas.colorTexture,
-      bumpMap: this.atlas.bumpTexture,
-      vertexColors: true,
-    };
-    if (group === 'crystal') {
-      return new THREE.MeshPhysicalMaterial({
-        ...common,
-        bumpScale: 0.35,
-        roughness: 0.22,
-        metalness: 0.1,
-        clearcoat: 0.65,
-        clearcoatRoughness: 0.2,
-        emissive: 0xffffff,
-        emissiveMap: this.atlas.colorTexture,
-        emissiveIntensity: 0.16,
-      });
-    }
-    if (group === 'luma') {
-      return new THREE.MeshStandardMaterial({
-        ...common,
-        bumpScale: 0.15,
-        roughness: 0.4,
-        metalness: 0.05,
-        emissive: 0xffffff,
-        emissiveMap: this.atlas.colorTexture,
-        emissiveIntensity: 1.3,
-      });
-    }
-    return new THREE.MeshStandardMaterial({
-      ...common,
-      bumpScale: 0.55,
-      roughness: 0.92,
-      metalness: 0.02,
-    });
-  }
-
   rebuild() {
-    if (this.groupMeshes) {
-      for (const mesh of Object.values(this.groupMeshes)) {
-        this.scene.remove(mesh);
-        mesh.geometry.dispose();
-      }
+    if (this.opaqueMesh) {
+      this.scene.remove(this.opaqueMesh);
+      this.opaqueMesh.geometry.dispose();
     }
-    if (!this.materials) {
-      this.materials = {
-        matte: this.#buildMaterial('matte'),
-        crystal: this.#buildMaterial('crystal'),
-        luma: this.#buildMaterial('luma'),
-      };
+    if (this.glowMesh) {
+      this.scene.remove(this.glowMesh);
+      this.glowMesh.geometry.dispose();
     }
 
-    const buffers = {
-      matte: { positions: [], normals: [], uvs: [], colors: [], indices: [] },
-      crystal: { positions: [], normals: [], uvs: [], colors: [], indices: [] },
-      luma: { positions: [], normals: [], uvs: [], colors: [], indices: [] },
-    };
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const colors = [];
+    const indices = [];
     const glowPositions = [];
 
     for (const [k, id] of this.voxels) {
@@ -648,13 +436,11 @@ class World {
       if (!def) continue;
       if (def.light) glowPositions.push(x, y, z);
 
-      const buf = buffers[def.material] || buffers.matte;
-
       for (const face of FACES) {
         const [nx, ny, nz] = face.dir;
         if (this.isSolid(x + nx, y + ny, z + nz)) continue;
 
-        const startIndex = buf.positions.length / 3;
+        const startIndex = positions.length / 3;
         const { u0, v0, du, dv } = this.atlas.uvForCell(def.cell);
         const uvCoords = [[u0, v0], [u0 + du, v0], [u0 + du, v0 + dv], [u0, v0 + dv]];
         const tint = new THREE.Color(def.color);
@@ -662,29 +448,32 @@ class World {
 
         for (let i = 0; i < 4; i++) {
           const [cx, cy, cz] = face.corners[i];
-          buf.positions.push(x + cx, y + cy, z + cz);
-          buf.normals.push(nx, ny, nz);
-          buf.uvs.push(uvCoords[i][0], uvCoords[i][1]);
-          buf.colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
+          positions.push(x + cx, y + cy, z + cz);
+          normals.push(nx, ny, nz);
+          uvs.push(uvCoords[i][0], uvCoords[i][1]);
+          colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
         }
-        buf.indices.push(startIndex, startIndex + 1, startIndex + 2, startIndex, startIndex + 2, startIndex + 3);
+        indices.push(startIndex, startIndex + 1, startIndex + 2, startIndex, startIndex + 2, startIndex + 3);
       }
     }
 
-    this.groupMeshes = {};
-    for (const [group, buf] of Object.entries(buffers)) {
-      if (buf.positions.length === 0) continue;
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
-      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(buf.normals, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uvs, 2));
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(buf.colors, 3));
-      geometry.setIndex(buf.indices);
-      const mesh = new THREE.Mesh(geometry, this.materials[group]);
-      mesh.receiveShadow = true;
-      this.groupMeshes[group] = mesh;
-      this.scene.add(mesh);
-    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+
+    const material = new THREE.MeshStandardMaterial({
+      map: this.atlas.texture,
+      vertexColors: true,
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+    this.opaqueMesh = new THREE.Mesh(geometry, material);
+    this.opaqueMesh.castShadow = false;
+    this.opaqueMesh.receiveShadow = true;
+    this.scene.add(this.opaqueMesh);
 
     // Small point-light glow markers for Luma lanterns (kept sparse for perf).
     if (this.glowGroup) this.scene.remove(this.glowGroup);
@@ -828,8 +617,10 @@ class Player {
   }
 
   update(dt, input) {
-    const forward = new THREE.Vector3(Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    // Must match camera.rotateY(yaw)'s actual rotation direction, or moving
+    // and looking disagree the moment you turn off dead-ahead/dead-behind.
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const move = new THREE.Vector3();
     if (input.forward) move.add(forward);
     if (input.back) move.sub(forward);
@@ -1219,19 +1010,13 @@ const reactions = new ReactionSystem(scene, world, audio);
 const player = new Player(camera, world, world.spawnPoint);
 const hand = new Hand(camera);
 
-// ---- Sky dome (Flux Cycle) ----------------------------------------------
-// Gradient sky + drifting procedural clouds (fbm noise) + a soft sun glow,
-// all computed in-shader so no cloud texture assets are needed.
-const skyGeo = new THREE.SphereGeometry(250, 32, 20);
+// ---- Sky dome (Flux Cycle) --------------------------------------------
+const skyGeo = new THREE.SphereGeometry(250, 24, 16);
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
-  depthWrite: false,
   uniforms: {
     topColor: { value: new THREE.Color(0x3f7fe0) },
     bottomColor: { value: new THREE.Color(0xdff1ff) },
-    sunColor: { value: new THREE.Color(0xffffff) },
-    sunDirection: { value: new THREE.Vector3(0, 1, 0) },
-    time: { value: 0 },
   },
   vertexShader: `
     varying vec3 vWorldPos;
@@ -1245,60 +1030,13 @@ const skyMat = new THREE.ShaderMaterial({
     varying vec3 vWorldPos;
     uniform vec3 topColor;
     uniform vec3 bottomColor;
-    uniform vec3 sunColor;
-    uniform vec3 sunDirection;
-    uniform float time;
-
-    float hash(vec2 p) {
-      p = fract(p * vec2(123.34, 456.21));
-      p += dot(p, p + 45.32);
-      return fract(p.x * p.y);
-    }
-    float noise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      float a = hash(i);
-      float b = hash(i + vec2(1.0, 0.0));
-      float c = hash(i + vec2(0.0, 1.0));
-      float d = hash(i + vec2(1.0, 1.0));
-      return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-    }
-    float fbm(vec2 p) {
-      float v = 0.0;
-      float amp = 0.5;
-      for (int i = 0; i < 5; i++) {
-        v += amp * noise(p);
-        p *= 2.03;
-        amp *= 0.5;
-      }
-      return v;
-    }
-
     void main() {
-      vec3 dir = normalize(vWorldPos);
-      float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 col = mix(bottomColor, topColor, h);
-
-      float sunDot = max(dot(dir, normalize(sunDirection)), 0.0);
-      float glow = pow(sunDot, 8.0) * 0.5 + pow(sunDot, 200.0) * 3.0;
-      col += sunColor * glow;
-
-      float denom = max(dir.y * 0.6 + 0.18, 0.05);
-      vec2 cloudUv = dir.xz / denom * 0.6 + vec2(time * 0.008, time * 0.003);
-      float c1 = fbm(cloudUv * 1.4);
-      float c2 = fbm(cloudUv * 1.4 + 3.7);
-      float clouds = smoothstep(0.55, 0.82, c1 * 0.7 + c2 * 0.3);
-      float horizonFade = smoothstep(-0.02, 0.3, dir.y);
-      vec3 cloudColor = mix(vec3(1.0, 0.98, 0.95), topColor * 0.5 + vec3(0.5), 0.35);
-      col = mix(col, cloudColor, clouds * horizonFade * 0.8);
-
-      gl_FragColor = vec4(col, 1.0);
+      float h = normalize(vWorldPos).y * 0.5 + 0.5;
+      gl_FragColor = vec4(mix(bottomColor, topColor, h), 1.0);
     }
   `,
 });
 const sky = new THREE.Mesh(skyGeo, skyMat);
-sky.renderOrder = -1;
 scene.add(sky);
 
 const FLUX_CYCLE_SECONDS = 150;
@@ -1321,14 +1059,10 @@ function updateFluxCycle(t) {
   const fog = new THREE.Color(a.fog).lerp(new THREE.Color(b.fog), f);
   skyMat.uniforms.topColor.value.copy(top);
   skyMat.uniforms.bottomColor.value.copy(bottom);
-  skyMat.uniforms.sunColor.value.copy(sun);
-  skyMat.uniforms.time.value = t;
   sunLight.color.copy(sun);
   scene.fog.color.copy(fog);
   const angle = (t % FLUX_CYCLE_SECONDS) / FLUX_CYCLE_SECONDS * Math.PI * 2;
-  const sunPos = new THREE.Vector3(Math.cos(angle) * 60, Math.sin(angle) * 60 + 20, 20);
-  sunLight.position.copy(sunPos);
-  skyMat.uniforms.sunDirection.value.copy(sunPos).normalize();
+  sunLight.position.set(Math.cos(angle) * 60, Math.sin(angle) * 60 + 20, 20);
   return a.name;
 }
 
