@@ -35,8 +35,14 @@ minutes.
 
 ## Running it
 
-This is a static, build-free ES module app. Any static file server works,
-e.g. from this folder:
+**Easiest: just double-click `Prismcraft.html`.** It's a single self-contained
+file (Three.js and all game code inlined) — no server, no install, no
+internet connection needed. Opens straight in your default browser. Save
+it to your desktop (or make a shortcut to it) and it's a one-click launcher.
+
+Alternatively, the `src/` version is a build-free ES module app for editing/
+development, which needs a static file server (browsers block ES module
+imports over `file://`):
 
 ```bash
 npx serve .
@@ -48,8 +54,14 @@ Then open the printed local URL in a modern desktop browser (Chrome,
 Firefox, Edge). WebGL and pointer lock are required, so this won't run
 well embedded in some sandboxed iframes — open it as a normal browser tab.
 
-Three.js is vendored at `vendor/three.module.js` (MIT licensed, unmodified
-build) so the game runs fully offline with no CDN dependency.
+Three.js is vendored at `vendor/three.module.js` and `vendor/three.min.js`
+(MIT licensed, unmodified builds) so the game runs fully offline with no
+CDN dependency. If you edit anything under `src/`, regenerate
+`Prismcraft.html` with:
+
+```bash
+node build-standalone.js
+```
 
 ## Code layout
 
