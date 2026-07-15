@@ -1,0 +1,62 @@
+[
+  {
+    "category": "Property records (deed, tax assessment, ownership)",
+    "name": "NETR Online Public Records Directory",
+    "url": "https://publicrecords.netronline.com/",
+    "note": "Free, maintained index of official county assessor/recorder sites for every U.S. county. No unified nationwide API exists for property records — each county runs its own system — so this is the fastest free path to the right one."
+  },
+  {
+    "category": "Business filings",
+    "name": "OpenCorporates",
+    "url": "https://opencorporates.com/",
+    "note": "Live-searched by this app already (see results above). Aggregates official state registrations."
+  },
+  {
+    "category": "Business filings",
+    "name": "NASS Business Registration Directory",
+    "url": "https://www.nass.org/business-services/corporate-registration",
+    "note": "Official links to every state Secretary of State's own business-entity search, if you want the primary source."
+  },
+  {
+    "category": "Court records (state/local)",
+    "name": "National Center for State Courts — State Court Websites",
+    "url": "https://www.ncsc.org/information-and-resources/state-court-websites",
+    "note": "Directory of every state's judicial branch case-lookup portal. State/county court records aren't covered by CourtListener (which is mostly federal + RECAP)."
+  },
+  {
+    "category": "Court records (federal)",
+    "name": "PACER",
+    "url": "https://pacer.uscourts.gov/",
+    "note": "Official federal court record system. Charges a small per-page fee above a quarterly free threshold — CourtListener/RECAP (searched live above) mirrors a large share of PACER documents for free."
+  },
+  {
+    "category": "Sex offender registry",
+    "name": "National Sex Offender Public Website (NSOPW)",
+    "url": "https://www.nsopw.gov/",
+    "note": "DOJ-run, searches all state registries from one free site."
+  },
+  {
+    "category": "Vital records (birth/death/marriage/divorce)",
+    "name": "CDC — Where to Write for Vital Records",
+    "url": "https://www.cdc.gov/nchs/w2w/index.htm",
+    "note": "Official guide to each state's vital records office. These records are usually restricted to the named person or immediate family, not public search."
+  },
+  {
+    "category": "Unclaimed property / money owed to someone",
+    "name": "MissingMoney.com (official NAUPA multistate search)",
+    "url": "https://www.missingmoney.com/",
+    "note": "Searches unclaimed-property databases across participating states at once, run by state treasurers' association."
+  },
+  {
+    "category": "Professional / contractor licenses",
+    "name": "CareerOneStop License Finder",
+    "url": "https://www.careeronestop.org/toolkit/licenses/find-licenses.aspx",
+    "note": "U.S. Dept. of Labor tool to find the right state licensing board to verify a contractor, agent, or professional license."
+  },
+  {
+    "category": "Bankruptcy (federal)",
+    "name": "CourtListener / RECAP bankruptcy search",
+    "url": "https://www.courtlistener.com/?type=r&q=&court=allb",
+    "note": "Same free federal court index used above, filtered to bankruptcy courts."
+  }
+]

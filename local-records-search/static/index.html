@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Records Search</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Local Records Search</h1>
+  <p class="tagline">Your own due-diligence lookup, running locally, over free public records. No account, no per-search fee.</p>
+</header>
+
+<main>
+  <form id="search-form">
+    <input id="q" type="text" placeholder="Name, business name, or entity..." autocomplete="off" required minlength="2">
+    <button type="submit">Search</button>
+  </form>
+
+  <div id="status" class="status"></div>
+
+  <section id="results"></section>
+
+  <section id="directory-section">
+    <h2>Free official record portals</h2>
+    <p class="muted">These record types (property, county/state court, vital records) have no single free nationwide API — every county or state runs its own system. These links go straight to the correct official source.</p>
+    <div id="directory"></div>
+  </section>
+</main>
+
+<footer>
+  <p class="muted">Sources queried live: OpenCorporates, CourtListener (federal court/RECAP), SEC EDGAR, FEC campaign finance. Results are cached locally for 7 days.</p>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
